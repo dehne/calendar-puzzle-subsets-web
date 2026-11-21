@@ -1,0 +1,133 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Nine-pentomino browser checks</title>
+  </head>
+  <body>
+    <h1>Browser checks</h1>
+    <p>Serve the project over HTTP. Uses the production page, renderer, and real Wasm solver.</p>
+    <p id="test-status" data-state="running" role="status">Running…</p>
+    <pre id="results"></pre>
+    <script type="module">
+      const assert = (ok, text) => { if (!ok) throw new Error(text); };
+      const state = document.getElementById("test-status");
+      const output = document.getElementById("results");
+      const scenarios = [
+        { date: [2024, 1, 29, 23, 30], width: 1000, month: "Feb", day: "29" },
+        { date: [2026, 0, 31, 23, 30], width: 320, month: "Jan", day: "31" },
+        ...["wasm", "missing", "data", "altered", "solve", "wire"].map(failure => ({ date: [2024, 1, 29], width: 320, failure })),
+      ];
+      function boardCheck(doc, win, subset, month, day) {
+        const grid = doc.getElementById("solution");
+        const cells = [...grid.children];
+        assert(cells.length === 49 && doc.querySelectorAll(".cell").length === 47, "Physical board size");
+        assert(doc.querySelectorAll(".excluded").length === 2, "Date label count");
+        assert(doc.querySelectorAll(".absent").length === 2, "Absent square count");
+        for (const p of "FILPNTUVWXYZ") {
+          const matching = cells.filter(c => c.textContent === p);
+          assert(matching.length === (subset.includes(p) ? 5 : 0), `Wrong piece ${p}`);
+          assert(new Set(matching.map(c => win.getComputedStyle(c).backgroundColor)).size === (matching.length ? 1 : 0), "Inconsistent piece fill");
+        }
+        const monthIndex = [0,1,2,4,5,6,7,8,9,11,12,13]["Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").indexOf(month)];
+        const dayIndex = Number(day) <= 28 ? 13 + Number(day) : 44 + Number(day) - 29;
+        assert(cells[monthIndex].textContent === month && cells[dayIndex].textContent === day, "Wrong date positions");
+        const styles = cells.map(c => win.getComputedStyle(c));
+        const border = styles.map(s => [s.borderTopWidth,s.borderRightWidth,s.borderBottomWidth,s.borderLeftWidth].map(parseFloat));
+        for (let i = 0; i < 49; i++) {
+          const absent = i === 42 || i === 48;
+          assert(cells[i].classList.contains("absent") === absent, "Wrong absent positions");
+          const box = cells[i].getBoundingClientRect();
+          assert(Math.abs(box.width - box.height) < 0.1, "Nonsquare cell");
+          if (absent) {
+            assert(!cells[i].classList.contains("cell") && cells[i].textContent === "" && cells[i].getAttribute("aria-hidden") === "true", "Absent cell is visible/labeled");
+            assert(border[i].every(b => b === 0) && styles[i].backgroundColor === "rgba(0, 0, 0, 0)", "Absent cell styling");
+            continue;
+          }
+          const r = Math.floor(i / 7), c = i % 7;
+          const neighbors = [r === 0 ? -1 : i - 7, c === 6 ? -1 : i + 1, r === 6 ? -1 : i + 7, c === 0 ? -1 : i - 1];
+          for (let side = 0; side < 4; side++) {
+            const j = neighbors[side];
+            if (j < 0 || j === 42 || j === 48) assert(border[i][side] === 2, "Physical outer/notch boundary");
+            else {
+              const same = cells[i].textContent.length === 1 && "FILPNTUVWXYZ".includes(cells[i].textContent) && cells[i].textContent === cells[j].textContent;
+              assert(border[i][side] === (same ? 0 : 1), "Internal/shared boundary");
+              assert(border[i][side] + border[j][(side+2)%4] === (same ? 0 : 2), "Double shared border");
+              if (side === 1 || side === 2) {
+                const other = cells[j].getBoundingClientRect();
+                assert(Math.abs(side === 1 ? box.right-other.left : box.bottom-other.top) < 0.001, "Grid seam");
+              }
+            }
+          }
+        }
+        const rect = grid.getBoundingClientRect();
+        assert(Math.abs(rect.width-rect.height) < 0.1, "Wrong board proportions");
+        assert(doc.documentElement.scrollWidth <= win.innerWidth, "Horizontal overflow");
+        assert(/\d[\d,]* search nodes · \d+\.\d{2} ms/.test(doc.getElementById("status").textContent), "Missing statistics");
+      }
+      try {
+        const html = await (await fetch("../index.html")).text();
+        const records = (await (await fetch("../data/subsets.csv")).text()).trim().split("\n").slice(1).map(line => line.split(","));
+        for (const scenario of scenarios) {
+          const frame = document.createElement("iframe"); frame.title = "Calendar scenario";
+          frame.style.cssText = `width:${scenario.width}px;height:1000px;border:0`;
+          frame.dataset.scenario = JSON.stringify(scenario);
+          frame.srcdoc = html.replace("<head>", `<head><base href="${new URL("../", location.href)}">`).replace('href="./style.css"', `href="${new URL("../style.css", location.href)}"`)
+            .replace('src="./app.js"', `src="${new URL("./frame.js", location.href)}"`);
+          await new Promise(resolve => { frame.onload = resolve; document.body.append(frame); });
+          const win = frame.contentWindow, doc = frame.contentDocument;
+          while (!win.checks?.complete) await new Promise(resolve => setTimeout(resolve, 10));
+          const checks = win.checks, status = doc.getElementById("status"), button = doc.getElementById("solve");
+          assert(checks.initiallyDisabled, "Controls enabled before initialization");
+          const selects = ["subset", "month", "day"].map(id => doc.getElementById(id));
+          const [subset, month, day] = selects;
+          const grid = doc.getElementById("solution"), total = doc.getElementById("subset-total");
+          const change = element => element.dispatchEvent(new win.Event("change", { bubbles: true }));
+          if (scenario.failure) {
+            const solveFailure = ["solve", "wire"].includes(scenario.failure);
+            assert(status.dataset.state === "error" && status.textContent.startsWith("Error:"), "Missing visible error");
+            assert(grid.children.length === 0 && !grid.hasAttribute("aria-label"), "Stale board after error");
+            assert(checks.calls.length === (solveFailure ? 1 : 0), "Solve attempted during failed initialization");
+            assert(button.disabled === !solveFailure && checks.errors.length === 1, "Error control state");
+            if (solveFailure) { checks.scenario.failure = null; button.click(); assert(status.dataset.state === "success", "Manual recovery failed"); }
+            output.textContent += `PASS ${scenario.failure} error handling\n`;
+          } else {
+            assert(checks.errors.length === 0 && checks.calls.length === 1, "Startup errors or duplicate solve");
+            assert(status.dataset.state === "success" && !button.disabled, "No startup solution");
+            assert(subset.value === "FILPNTUVY" && month.value === scenario.month && day.value === scenario.day, "Wrong default/local date");
+            assert(!doc.getElementById("weekday"), "Unexpected weekday selector");
+            assert(subset.options.length === 61 && [...subset.options].every((o,i) => o.value === records[i][0] && o.textContent === o.value), "Wrong subset choices or ordering");
+            assert(total.textContent === `Total solutions across all 366 dates: ${88290n.toLocaleString()}`, "Wrong startup total");
+            boardCheck(doc,win,subset.value,month.value,day.value);
+            const colors = {};
+            for (const [choice,m,d] of [[records[0][0],"Jan","1"],["FILPNTUVY","Oct","31"],["ILPNUWXYZ","Feb","29"]]) {
+              const calls = checks.calls.length;
+              subset.value = choice; change(subset);
+              assert(checks.calls.length === calls && grid.children.length === 0, "Subset change solved or left stale display");
+              assert(total.textContent === `Total solutions across all 366 dates: ${BigInt(records.find(r => r[0] === choice)[1]).toLocaleString()}`, "Total did not update");
+              month.value = "Jan"; change(month); day.value = "31"; change(day); month.value = "Apr"; change(month);
+              assert(day.value === "30", "April clamp failed"); month.value = "Feb"; change(month);
+              assert(day.value === "29" && day.options.length === 29, "Leap-day clamp failed");
+              month.value = m; change(month); day.value = d; change(day);
+              assert(checks.calls.length === calls && subset.value === choice, "Date change solved or altered subset");
+              button.click(); assert(checks.calls.length === calls+1 && status.dataset.state === "success", "Manual Solve failed");
+              assert(JSON.stringify(checks.calls.at(-1)) === JSON.stringify([choice,m,d]), "Wrong solve arguments");
+              boardCheck(doc,win,choice,m,d);
+              for (const cell of grid.children) if (cell.className.startsWith("cell piece-")) {
+                const color = win.getComputedStyle(cell).backgroundColor, letter = cell.textContent;
+                assert(!colors[letter] || colors[letter] === color, "Palette changed across subsets"); colors[letter] = color;
+              }
+            }
+            day.value = ""; button.click(); assert(status.dataset.state === "error" && grid.children.length === 0, "Invalid date left stale display");
+            day.value = "29"; change(day); button.click(); assert(status.dataset.state === "success", "Valid solve after error failed");
+            output.textContent += `PASS ${scenario.width}px: local date, one startup solve, totals, three subsets, manual solving, controls, boundaries, absent corners, errors\n`;
+          }
+          frame.remove();
+        }
+        state.dataset.state = "passed"; state.textContent = "PASS: all eight browser scenarios.";
+      } catch (error) { state.dataset.state = "failed"; state.textContent = `FAIL: ${error.message}`; output.textContent += error.stack; console.error(error); }
+    </script>
+  </body>
+</html>

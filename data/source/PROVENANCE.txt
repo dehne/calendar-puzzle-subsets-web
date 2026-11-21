@@ -1,0 +1,5 @@
+PASS: choices match all 61 successful S2 subsets.
+PASS: 61 exact, distinct, alphabetically sorted subsets; default FILPNTUVY has 88290 solutions.
+Statistics SHA-256: 1277b97e337184877189903eee4f83d258050ec02c875e2e5fc605ef9ed4376a
+Count matrix SHA-256: f1fc8d11f67b5c5aa970f94fd8fff9f5c3ccf8650afa90a61eaaeea71521729b
+S2 screening SHA-256: 333d4881319281fa62e97d440d22403f065f4e06a8bdea577764d284bc557599

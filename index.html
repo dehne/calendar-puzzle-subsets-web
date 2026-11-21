@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Calendar Puzzle — Nine Pentominoes</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main>
+      <h1>Calendar Puzzle</h1>
+      <p>Choose a month and day and, if desired, which set of pieces to use. Then click Solve.</p>
+      <form id="date-form">
+        <fieldset id="date-controls" disabled>
+          <legend>Nine-pentomino calendar puzzle</legend>
+          <div class="controls">
+            <label>Month<select id="month" name="month"></select></label>
+            <label>Day<select id="day" name="day"></select></label>
+            <button id="solve" type="submit" disabled>Solve</button>
+          </div>
+          <div class="subset-control">
+            <label>Piece subset<select id="subset" name="subset"></select></label>
+            <p id="subset-total" class="note" aria-live="polite">Total solutions across all 366 dates: —</p>
+          </div>
+        </fieldset>
+      </form>
+      <p id="status" role="status" aria-live="polite" data-state="loading">Loading solver and verified subset data…</p>
+      <div id="solution" class="board" role="group" aria-label="Calendar puzzle field"></div>
+      <p class="note">Each pentomino contains five connected squares. Use all nine selected pieces, leaving only the chosen month and day uncovered. February always permits the 29th.</p>
+      <p class="note">The available sets of pentominoes are the ones for which at least one solution exists for all 366 possible dates.</p>
+      <footer class="note"><a href="./about.html">About &amp; License</a></footer>
+      <noscript>JavaScript is required to run the Rust solver.</noscript>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
