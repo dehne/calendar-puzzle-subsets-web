@@ -2,7 +2,8 @@
 
 A small browser application for the fixed 47-square month/day calendar puzzle.
 Choose one of 61 verified nine-pentomino subsets and solve any valid date.
-On startup, the local month/day and `FILPNTUVY` are selected and solved once.
+On startup, the local month/day and `FILPNTUVY` are selected and the complete
+unsolved board is shown. Only clicking Solve computes an arrangement.
 
 ## Local build and verification
 
@@ -40,21 +41,28 @@ The same site can be served beneath `/calendar-puzzle-subsets-web/`.
 
 `new SubsetSolver(csv)` validates the fetched static data against its compile-time
 copy from the same authoritative file. `subsets()`, `months()`, `days_in_month(month)`,
-and `total_solutions(id)` populate the controls. `solve(id, month, day)` returns
+and `total_solutions(id)` populate the controls. `layout_cells()` returns 49
+row-major entries directly from `board::ROWS`: calendar labels, `*` for blank
+physical squares, and `-` for absent positions. Markers are never displayed as text.
+`solve(id, month, day)` returns
 49 row-major cell strings and `nodes_visited` (a JavaScript BigInt). The selected
 month/day cells contain their labels, occupied cells contain piece letters, and
 the two absent bottom corners contain empty strings. Every returned tiling is
 independently validated. An unsolvable selected instance is a consistency error.
 
-The shared manual/startup operation measures solving, validation, and result transfer
-with `performance.now()`; rendering occurs afterward. Selector changes clear stale
-solutions and never solve automatically. Subset changes update the all-date total
+The manual Solve operation measures solving, validation, and result transfer
+with `performance.now()`; rendering occurs afterward. Startup and selector changes
+render the complete neutral unsolved board with thin grid lines, clearing stale
+solution statistics without invoking solving. Subset changes update the all-date total
 immediately. Totals use BigInt formatting, without floating-point conversion.
 
 Adjacent same-piece cells have no border. Different physical cells contribute 1px
 from each side to a 2px shared boundary. Outer edges and edges facing an absent
 corner contribute 2px from the physical square alone. Absent positions are transparent,
-aria-hidden grid placeholders with no cell styling, labels, or borders.
+aria-hidden grid placeholders with no cell styling, labels, or borders. In the
+unsolved state, physical squares own their top/left grid lines and any edge facing
+outside/absent space. Each boundary is 1px, including the stepped bottom perimeter.
+Both states share DOM construction and use different accessible descriptions.
 
 ## Verified static subset data
 

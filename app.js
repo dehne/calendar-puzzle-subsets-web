@@ -9,6 +9,7 @@ const month = document.getElementById("month");
 const day = document.getElementById("day");
 const button = document.getElementById("solve");
 let solver;
+let layoutCells;
 
 function setStatus(state, message) {
   status.textContent = message;
@@ -38,47 +39,52 @@ function updateDays(selectedDay = Number(day.value)) {
 }
 
 function selectionChanged() {
-  grid.replaceChildren();
-  grid.removeAttribute("aria-label");
-  setStatus("ready", "Selection changed. Click Solve to find its arrangement.");
+  render(layoutCells, false);
+  setStatus("ready", "Choose a subset and date, then click Solve to see an arrangement.");
 }
 
 function isPentomino(label) {
   return label.length === 1 && "FILPNTUVWXYZ".includes(label);
 }
 
-// Shared physical edges contribute 1px per neighbor (2px total). Outside and
-// absent-square edges contribute 2px from the physical square alone.
-function borderWidths(cells, index) {
+// Solved shared edges contribute 1px per neighbor (2px total). Unsolved
+// squares own their top/left edges, plus any edge facing outside/absent space.
+function borderWidths(cells, index, solved) {
   const row = Math.floor(index / 7);
   const column = index % 7;
+  const absent = solved ? "" : "-";
   return [row === 0 ? -1 : index - 7, column === 6 ? -1 : index + 1,
-    row === 6 ? -1 : index + 7, column === 0 ? -1 : index - 1].map(neighbor => {
-      if (neighbor < 0 || cells[neighbor] === "") return 2;
+    row === 6 ? -1 : index + 7, column === 0 ? -1 : index - 1].map((neighbor, side) => {
+      if (neighbor < 0 || cells[neighbor] === absent) return solved ? 2 : 1;
+      if (!solved) return side === 0 || side === 3 ? 1 : 0;
       return isPentomino(cells[index]) && cells[index] === cells[neighbor] ? 0 : 1;
     });
 }
 
-function render(cells) {
-  if (cells.length !== 49 || cells[42] !== "" || cells[48] !== ""
-      || cells.filter(cell => cell === "").length !== 2) {
+function render(cells, solved = true) {
+  const absent = solved ? "" : "-";
+  if (cells.length !== 49 || cells.some((label, index) =>
+    (label === absent) !== (layoutCells[index] === "-"))) {
     throw new Error("The solver returned invalid board display data.");
   }
   const fragment = document.createDocumentFragment();
   for (const [index, label] of cells.entries()) {
     const cell = document.createElement("div");
-    if (label === "") {
+    if (label === absent) {
       cell.className = "absent";
       cell.setAttribute("aria-hidden", "true");
     } else {
-      cell.className = isPentomino(label) ? `cell piece-${label}` : "cell excluded";
-      cell.style.borderWidth = borderWidths(cells, index).map(width => `${width}px`).join(" ");
-      cell.textContent = label;
+      cell.className = !solved ? "cell unplaced"
+        : isPentomino(label) ? `cell piece-${label}` : "cell excluded";
+      cell.style.borderWidth = borderWidths(cells, index, solved).map(width => `${width}px`).join(" ");
+      cell.textContent = !solved && label === "*" ? "" : label;
     }
     fragment.append(cell);
   }
   grid.replaceChildren(fragment);
-  grid.setAttribute("aria-label", `Solution for ${subset.value}, ${month.value} ${day.value}: 47 physical squares in a 7 by 7 field`);
+  grid.setAttribute("aria-label", solved
+    ? `Solution for ${subset.value}, ${month.value} ${day.value}: 47 physical squares in a 7 by 7 field`
+    : "Unsolved calendar puzzle: 47 physical squares in a 7 by 7 field, two absent bottom corners");
 }
 
 function updateTotal() {
@@ -89,8 +95,6 @@ function updateTotal() {
 function solveSelectedDate() {
   if (!solver || button.disabled) return;
   button.disabled = true;
-  grid.replaceChildren();
-  grid.removeAttribute("aria-label");
   let result;
   try {
     const start = performance.now();
@@ -121,6 +125,7 @@ try {
   const response = await fetch("./data/subsets.csv");
   if (!response.ok) throw new Error(`Could not load subset data: HTTP ${response.status}`);
   solver = new SubsetSolver(await response.text());
+  layoutCells = solver.layout_cells();
   fillOptions(subset, solver.subsets());
   subset.value = "FILPNTUVY";
   updateTotal();
@@ -138,9 +143,9 @@ try {
     try { updateTotal(); selectionChanged(); } catch (error) { showError(error); }
   });
   day.addEventListener("change", selectionChanged);
+  selectionChanged();
   controls.disabled = false;
   button.disabled = false;
-  solveSelectedDate();
 } catch (error) {
   solver?.free();
   solver = undefined;

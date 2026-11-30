@@ -26,6 +26,15 @@ impl SubsetSolver {
     pub fn months(&self) -> Vec<String> {
         MONTHS.iter().map(|s| (*s).into()).collect()
     }
+    /// 49 row-major entries from the fixed board: labels, `*` for blank physical
+    /// squares, and `-` for absent positions. Neither marker is display text.
+    pub fn layout_cells(&self) -> Vec<String> {
+        board::ROWS
+            .iter()
+            .flatten()
+            .map(|label| (*label).into())
+            .collect()
+    }
     pub fn days_in_month(&self, month: &str) -> Result<u8, JsValue> {
         MONTHS
             .iter()
@@ -114,6 +123,36 @@ fn encode_solution(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn layout_cells_are_the_authoritative_board_in_row_major_order() {
+        let solver = SubsetSolver::parse(data::VERIFIED).unwrap();
+        let cells = solver.layout_cells();
+        assert_eq!(cells.len(), 49);
+        for (index, &label) in board::ROWS.iter().flatten().enumerate() {
+            assert_eq!(cells[index], label);
+            if label != "*" && label != "-" {
+                let (x, y) = board::position(label);
+                assert_eq!(index, y * 7 + x);
+            }
+        }
+        assert_eq!(cells.iter().filter(|label| *label == "*").count(), 4);
+        assert_eq!(cells.iter().filter(|label| *label == "-").count(), 2);
+        for index in [3, 10, 43, 47] {
+            assert_eq!(cells[index], "*");
+        }
+        for index in [42, 48] {
+            assert_eq!(cells[index], "-");
+        }
+        assert_eq!(
+            cells
+                .iter()
+                .filter(|label| *label != "*" && *label != "-")
+                .count(),
+            43
+        );
+        assert_eq!(solver.layout_cells(), cells);
+    }
+
     #[test]
     fn representative_subsets_dates_solve_and_encoded_placements_validate() {
         let solver = SubsetSolver::parse(data::VERIFIED).unwrap();

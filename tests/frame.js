@@ -19,6 +19,13 @@ SubsetSolver.prototype.solve = function (...args) {
   if (scenario.failure === "wire") return { cells: ["bad"], nodes_visited: 1n, free() {} };
   return solve.apply(this, args);
 };
+const layoutCells = SubsetSolver.prototype.layout_cells;
+SubsetSolver.prototype.layout_cells = function () {
+  if (scenario.failure === "layout") throw new Error("Test layout accessor failure");
+  const cells = scenario.failure === "layout-wire" ? ["bad"] : layoutCells.call(this);
+  checks.layout = cells;
+  return cells;
+};
 const fetchOriginal = window.fetch;
 window.fetch = (input, options) => {
   const path = String(input);
